@@ -1,11 +1,12 @@
-import { connection } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { jsonError, jsonOk, parseLugar } from "@/libs/api_helpers";
-import { createLugar, listLugares } from "@/libs/sima_db";
+import { createLugar, listLugares, listSugerenciasLugar } from "@/libs/sima_db";
 
 export async function GET() {
   await connection();
   try {
-    return jsonOk(await listLugares());
+    const [data, sugerencias] = await Promise.all([listLugares(), listSugerenciasLugar()]);
+    return NextResponse.json({ success: true, data, sugerencias });
   } catch (error) {
     return jsonError("No se pudo consultar el catálogo de lugares", 500, error.message);
   }

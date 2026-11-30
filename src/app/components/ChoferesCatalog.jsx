@@ -5,6 +5,7 @@ import {
   Alert,
   Box,
   Button,
+  IconButton,
   Paper,
   Table,
   TableBody,
@@ -15,7 +16,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { Add, Delete, Edit } from "@mui/icons-material";
+import { Add, Close, Delete, Edit } from "@mui/icons-material";
 import DashboardShell from "./DashboardShell";
 import { BRAND } from "@/libs/theme_palette";
 import {
@@ -38,6 +39,7 @@ export default function ChoferesCatalog() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [sugerencias, setSugerencias] = useState([]);
+  const [descartando, setDescartando] = useState("");
 
   const loadRows = useCallback(async () => {
     setLoading(true);
@@ -83,6 +85,26 @@ export default function ChoferesCatalog() {
     setForm({ nombre, telefono: "" });
     setSuccess("");
     setError("");
+  }
+
+  async function quitarSugerencia(nombre) {
+    setDescartando(nombre);
+    setError("");
+    try {
+      const response = await fetch(`/api/choferes/sugerencias?nombre=${encodeURIComponent(nombre)}`, {
+        method: "DELETE",
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        setError(data.error || "No se pudo quitar la sugerencia");
+        return;
+      }
+      setSugerencias((prev) => prev.filter((item) => item !== nombre));
+    } catch {
+      setError("No se pudo conectar con el servidor");
+    } finally {
+      setDescartando("");
+    }
   }
 
   async function submit(event) {
@@ -155,15 +177,31 @@ export default function ChoferesCatalog() {
             Estos choferes se escribieron en Llenado de datos y no están dados de alta. Falta el teléfono para registrarlos.
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
               {sugerencias.map((nombre) => (
-                <Button
+                <Box
                   key={nombre}
-                  size="small"
-                  variant="outlined"
-                  onClick={() => usarSugerencia(nombre)}
-                  sx={{ textTransform: "none" }}
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    border: `1px solid ${BRAND.border}`,
+                    borderRadius: 1,
+                  }}
                 >
-                  Dar de alta {nombre}
-                </Button>
+                  <Button
+                    size="small"
+                    onClick={() => usarSugerencia(nombre)}
+                    sx={{ textTransform: "none" }}
+                  >
+                    Dar de alta {nombre}
+                  </Button>
+                  <IconButton
+                    size="small"
+                    aria-label={`Quitar ${nombre}`}
+                    onClick={() => quitarSugerencia(nombre)}
+                    disabled={descartando === nombre}
+                  >
+                    <Close fontSize="small" />
+                  </IconButton>
+                </Box>
               ))}
             </Box>
           </Alert>

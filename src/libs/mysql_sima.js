@@ -106,6 +106,16 @@ async function ensureSchema(db) {
       if (error.code !== "ER_DUP_FIELDNAME" && error.code !== "ER_DUP_KEYNAME") throw error;
     }
   }
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS descartes_sugerencia (
+      id_descarte INT NOT NULL AUTO_INCREMENT,
+      tipo ENUM('chofer') NOT NULL,
+      nombre VARCHAR(120) NOT NULL,
+      fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id_descarte),
+      UNIQUE KEY uk_descarte (tipo, nombre)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
   // Cuentas del login. La clave se guarda como hash, nunca en claro.
   await db.query(`
     CREATE TABLE IF NOT EXISTS usuarios (

@@ -54,6 +54,7 @@ function todayInput() {
 }
 
 const MANUAL = "manual";
+const NA_OPCION = "na";
 
 const blankForm = {
   id_transporte: "",
@@ -62,9 +63,11 @@ const blankForm = {
   turno: "",
   hora_entrada: "",
   id_procedencia: "",
+  procedencia: "",
   personas_entrada: "",
   hora_salida: "",
   id_destino: "",
+  destino: "",
   personas_salida: "",
   id_chofer: "",
   chofer: "",
@@ -389,22 +392,49 @@ export default function LlenadoDatos() {
     }));
   }
 
+  function setProcedencia(value) {
+    setForm((prev) => ({
+      ...prev,
+      id_procedencia: value,
+      procedencia: value === MANUAL ? prev.procedencia : "",
+    }));
+  }
+
+  function setDestino(value) {
+    setForm((prev) => ({
+      ...prev,
+      id_destino: value,
+      destino: value === MANUAL ? prev.destino : "",
+    }));
+  }
+
+  function lugarEnFormulario(id, nombre) {
+    const texto = String(nombre || "").trim();
+    if (id) return { id: String(id), texto: "" };
+    if (!texto || texto.toUpperCase() === "NA") return { id: NA_OPCION, texto: "" };
+    return { id: MANUAL, texto };
+  }
+
   function startEdit(row) {
     if (!esAdmin) return;
     setEditId(row.id_llegada);
     setEditClienteId(row.cliente_id || null);
     setEditLocal(Boolean(row.pendiente) && String(row.id_llegada).startsWith("local-"));
     const nombreCamion = row.transporte || row.numero || "";
+    const origen = lugarEnFormulario(row.id_procedencia, row.procedencia);
+    const destino = lugarEnFormulario(row.id_destino, row.destino);
     setForm({
       id_transporte: row.id_transporte ? String(row.id_transporte) : nombreCamion ? MANUAL : "",
       transporte: row.id_transporte ? "" : nombreCamion,
       fecha: row.fecha,
       turno: row.turno || "",
       hora_entrada: horaCorta(row.hora_entrada),
-      id_procedencia: row.id_procedencia ? String(row.id_procedencia) : "",
+      id_procedencia: origen.id,
+      procedencia: origen.texto,
       personas_entrada: String(row.personas_entrada),
       hora_salida: horaCorta(row.hora_salida),
-      id_destino: row.id_destino ? String(row.id_destino) : "",
+      id_destino: destino.id,
+      destino: destino.texto,
       personas_salida: String(row.personas_salida),
       id_chofer: row.id_chofer ? String(row.id_chofer) : row.chofer ? MANUAL : "",
       chofer: row.id_chofer ? "" : row.chofer || "",
@@ -447,8 +477,14 @@ export default function LlenadoDatos() {
     const cliente_id = editClienteId || nuevoClienteId();
     const camionManual = form.id_transporte === MANUAL;
     const choferManual = form.id_chofer === MANUAL;
+    const origenManual = form.id_procedencia === MANUAL;
+    const destinoManual = form.id_destino === MANUAL;
+    const origenNA = form.id_procedencia === NA_OPCION;
+    const destinoNA = form.id_destino === NA_OPCION;
     const nombreCamion = String(form.transporte || "").trim();
     const nombreChofer = String(form.chofer || "").trim();
+    const nombreOrigen = String(form.procedencia || "").trim();
+    const nombreDestino = String(form.destino || "").trim();
     if (!camionManual && !form.id_transporte) {
       setError("Seleccione el camión o escríbalo manualmente");
       setSaving(false);
@@ -469,11 +505,33 @@ export default function LlenadoDatos() {
       setSaving(false);
       return;
     }
+    if (origenManual && !nombreOrigen) {
+      setError("Escriba el lugar de origen");
+      setSaving(false);
+      return;
+    }
+    if (!origenManual && !origenNA && !form.id_procedencia) {
+      setError("Seleccione la procedencia");
+      setSaving(false);
+      return;
+    }
+    if (destinoManual && !nombreDestino) {
+      setError("Escriba el lugar de destino");
+      setSaving(false);
+      return;
+    }
+    if (!destinoManual && !destinoNA && !form.id_destino) {
+      setError("Seleccione el destino");
+      setSaving(false);
+      return;
+    }
     const payload = {
       ...form,
       cliente_id,
-      id_procedencia: form.id_procedencia ? Number(form.id_procedencia) : null,
-      id_destino: form.id_destino ? Number(form.id_destino) : null,
+      id_procedencia: origenManual || origenNA || !form.id_procedencia ? null : Number(form.id_procedencia),
+      procedencia: origenManual ? nombreOrigen : "",
+      id_destino: destinoManual || destinoNA || !form.id_destino ? null : Number(form.id_destino),
+      destino: destinoManual ? nombreDestino : "",
       id_transporte: camionManual ? null : Number(form.id_transporte),
       transporte: camionManual ? nombreCamion : "",
       numero: camionManual ? nombreCamion : transporteActual?.numero || "",
@@ -782,31 +840,71 @@ export default function LlenadoDatos() {
               label="Procedencia de entrada"
               size="small"
               value={form.id_procedencia ?? ""}
-              onChange={(event) => setField("id_procedencia", event.target.value)}
+              onChange={(event) => setProcedencia(event.target.value)}
+              helperText={
+                form.id_procedencia === MANUAL
+                  ? "No está dado de alta. Quedará como sugerencia en Configuración."
+                  : undefined
+              }
+              required
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
             >
-              <MenuItem value="">NA</MenuItem>
+              <MenuItem value="" disabled>
+                Seleccione
+              </MenuItem>
+              <MenuItem value={NA_OPCION}>NA</MenuItem>
               {lugares.map((row) => (
                 <MenuItem key={`origen-${row.id_lugar}`} value={String(row.id_lugar)}>
                   {row.nombre}
                 </MenuItem>
               ))}
+              <MenuItem value={MANUAL}>Escribir manualmente</MenuItem>
             </TextField>
+            {form.id_procedencia === MANUAL && (
+              <TextField
+                label="Lugar de origen"
+                size="small"
+                value={form.procedencia}
+                onChange={(event) => setField("procedencia", event.target.value)}
+                required
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            )}
             <TextField
               select
               label="Destino"
               size="small"
               value={form.id_destino ?? ""}
-              onChange={(event) => setField("id_destino", event.target.value)}
+              onChange={(event) => setDestino(event.target.value)}
+              helperText={
+                form.id_destino === MANUAL
+                  ? "No está dado de alta. Quedará como sugerencia en Configuración."
+                  : undefined
+              }
+              required
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
             >
-              <MenuItem value="">NA</MenuItem>
+              <MenuItem value="" disabled>
+                Seleccione
+              </MenuItem>
+              <MenuItem value={NA_OPCION}>NA</MenuItem>
               {lugares.map((row) => (
                 <MenuItem key={`destino-${row.id_lugar}`} value={String(row.id_lugar)}>
                   {row.nombre}
                 </MenuItem>
               ))}
+              <MenuItem value={MANUAL}>Escribir manualmente</MenuItem>
             </TextField>
+            {form.id_destino === MANUAL && (
+              <TextField
+                label="Lugar de destino"
+                size="small"
+                value={form.destino}
+                onChange={(event) => setField("destino", event.target.value)}
+                required
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            )}
             <TextField
               label="Personas de entrada"
               type="number"

@@ -194,9 +194,34 @@ export async function listSugerenciasChofer() {
         SELECT 1 FROM choferes c
         WHERE c.estado = 'activo' AND LOWER(TRIM(c.nombre)) = LOWER(TRIM(l.chofer))
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM descartes_sugerencia d
+        WHERE d.tipo = 'chofer' AND LOWER(TRIM(d.nombre)) = LOWER(TRIM(l.chofer))
+      )
     ORDER BY nombre
   `);
   return rows.map((row) => row.nombre);
+}
+
+export async function descartarSugerenciaChofer(nombre) {
+  await exigirConfiguracion();
+  const limpio = String(nombre || "").trim();
+  if (!limpio) throw errorEstado("Indique el chofer que quiere quitar", 400);
+  await consultar(
+    `INSERT INTO descartes_sugerencia (tipo, nombre) VALUES ('chofer', ?)
+     ON DUPLICATE KEY UPDATE nombre = VALUES(nombre)`,
+    [limpio],
+  );
+  return { nombre: limpio };
+}
+
+async function reactivarSugerenciaChofer(nombre) {
+  const limpio = String(nombre || "").trim();
+  if (!limpio) return;
+  await consultar(
+    "DELETE FROM descartes_sugerencia WHERE tipo = 'chofer' AND LOWER(TRIM(nombre)) = LOWER(TRIM(?))",
+    [limpio],
+  );
 }
 
 export async function listChoferes() {
@@ -268,6 +293,32 @@ export async function deleteChofer(id) {
   return row;
 }
 
+export async function listSugerenciasLugar() {
+  const rows = await consultar(`
+    SELECT DISTINCT nombre FROM (
+      SELECT TRIM(procedencia) AS nombre
+      FROM llegadas
+      WHERE estado = 'activo'
+        AND id_procedencia IS NULL
+        AND TRIM(IFNULL(procedencia, '')) <> ''
+        AND UPPER(TRIM(procedencia)) <> 'NA'
+      UNION
+      SELECT TRIM(destino) AS nombre
+      FROM llegadas
+      WHERE estado = 'activo'
+        AND id_destino IS NULL
+        AND TRIM(IFNULL(destino, '')) <> ''
+        AND UPPER(TRIM(destino)) <> 'NA'
+    ) sueltos
+    WHERE NOT EXISTS (
+      SELECT 1 FROM lugares g
+      WHERE g.estado = 'activo' AND LOWER(TRIM(g.nombre)) = LOWER(TRIM(sueltos.nombre))
+    )
+    ORDER BY nombre
+  `);
+  return rows.map((row) => row.nombre);
+}
+
 export async function listLugares() {
   const [rows, mapas] = await Promise.all([
     consultar("SELECT id_lugar, nombre, estado, fecha_creacion FROM lugares WHERE estado = 'activo'"),
@@ -286,6 +337,16 @@ export async function createLugar({ nombre }) {
   );
   if (duplicado.length) throw errorEstado("Ya existe un lugar con ese nombre", 409);
   const header = await consultar("INSERT INTO lugares (nombre, estado) VALUES (?, 'activo')", [nombre]);
+  await consultar(
+    `UPDATE llegadas SET id_procedencia = ?
+     WHERE estado = 'activo' AND id_procedencia IS NULL AND LOWER(TRIM(procedencia)) = LOWER(TRIM(?))`,
+    [header.insertId, nombre],
+  );
+  await consultar(
+    `UPDATE llegadas SET id_destino = ?
+     WHERE estado = 'activo' AND id_destino IS NULL AND LOWER(TRIM(destino)) = LOWER(TRIM(?))`,
+    [header.insertId, nombre],
+  );
   const [creado] = await consultar(
     "SELECT id_lugar, nombre, estado, fecha_creacion FROM lugares WHERE id_lugar = ?",
     [header.insertId],
@@ -528,14 +589,27 @@ async function resolverChofer(value) {
   return { id_chofer: null, nombre: texto };
 }
 
+async function resolverLugar(id, texto) {
+  if (id) return assertLugarActivo(id, "el lugar");
+  const nombre = String(texto || "").trim();
+  if (!nombre || nombre.toUpperCase() === "NA") return null;
+  const rows = await consultar(
+    "SELECT id_lugar, nombre FROM lugares WHERE estado = 'activo' AND LOWER(TRIM(nombre)) = LOWER(TRIM(?)) LIMIT 1",
+    [nombre],
+  );
+  if (rows.length) return rows[0];
+  return { id_lugar: null, nombre };
+}
+
 async function crearLlegadaUnica(cliente_id, value) {
   const existente = await obtenerLlegada("l.cliente_id = ?", [cliente_id]);
   if (existente) return existente;
 
   const transporte = await resolverTransporte(value);
   const chofer = await resolverChofer(value);
-  const procedencia = value.id_procedencia ? await assertLugarActivo(value.id_procedencia, "la procedencia") : null;
-  const destino = value.id_destino ? await assertLugarActivo(value.id_destino, "el destino") : null;
+  const procedencia = await resolverLugar(value.id_procedencia, value.procedencia);
+  const destino = await resolverLugar(value.id_destino, value.destino);
+  if (!chofer.id_chofer) await reactivarSugerenciaChofer(chofer.nombre);
 
   const header = await consultar(
     `INSERT INTO llegadas (
@@ -549,11 +623,11 @@ async function crearLlegadaUnica(cliente_id, value) {
       value.fecha,
       value.turno,
       value.hora_entrada,
-      value.id_procedencia,
+      procedencia?.id_lugar ?? null,
       procedencia?.nombre ?? "NA",
       value.personas_entrada,
       value.hora_salida,
-      value.id_destino,
+      destino?.id_lugar ?? null,
       destino?.nombre ?? "NA",
       value.personas_salida,
       chofer.id_chofer,
@@ -567,8 +641,9 @@ export async function updateLlegada(id, value) {
   await exigirAdministrador();
   const transporte = await resolverTransporte(value);
   const chofer = await resolverChofer(value);
-  const procedencia = value.id_procedencia ? await assertLugarActivo(value.id_procedencia, "la procedencia") : null;
-  const destino = value.id_destino ? await assertLugarActivo(value.id_destino, "el destino") : null;
+  const procedencia = await resolverLugar(value.id_procedencia, value.procedencia);
+  const destino = await resolverLugar(value.id_destino, value.destino);
+  if (!chofer.id_chofer) await reactivarSugerenciaChofer(chofer.nombre);
   const header = await consultar(
     `UPDATE llegadas SET
       id_transporte = ?, transporte = ?, fecha = ?, turno = ?, hora_entrada = ?, id_procedencia = ?, procedencia = ?,
@@ -581,11 +656,11 @@ export async function updateLlegada(id, value) {
       value.fecha,
       value.turno,
       value.hora_entrada,
-      value.id_procedencia,
+      procedencia?.id_lugar ?? null,
       procedencia?.nombre ?? "NA",
       value.personas_entrada,
       value.hora_salida,
-      value.id_destino,
+      destino?.id_lugar ?? null,
       destino?.nombre ?? "NA",
       value.personas_salida,
       chofer.id_chofer,

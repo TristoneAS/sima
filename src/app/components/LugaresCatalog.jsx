@@ -48,6 +48,7 @@ export default function LugaresCatalog() {
   const [trazando, setTrazando] = useState(null);
   const [viendo, setViendo] = useState(null);
   const [borrador, setBorrador] = useState([]);
+  const [sugerencias, setSugerencias] = useState([]);
 
   const loadRows = useCallback(async () => {
     setLoading(true);
@@ -57,12 +58,15 @@ export default function LugaresCatalog() {
       const data = await response.json();
       if (!response.ok || !data.success) {
         setRows([]);
+        setSugerencias([]);
         setError(data.error || "No se pudo cargar el catálogo");
         return;
       }
       setRows(data.data || []);
+      setSugerencias(Array.isArray(data.sugerencias) ? data.sugerencias : []);
     } catch {
       setRows([]);
+      setSugerencias([]);
       setError("No se pudo conectar con el servidor");
     } finally {
       setLoading(false);
@@ -83,6 +87,13 @@ export default function LugaresCatalog() {
   function cancelEdit() {
     setEditId(null);
     setForm(emptyForm);
+  }
+
+  function usarSugerencia(nombre) {
+    setEditId(null);
+    setForm({ nombre });
+    setSuccess("");
+    setError("");
   }
 
   async function submit(event) {
@@ -214,6 +225,24 @@ export default function LugaresCatalog() {
         {success && (
           <Alert severity="success" sx={{ mb: 2 }}>
             {success}
+          </Alert>
+        )}
+        {sugerencias.length > 0 && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Estos lugares se escribieron en Llenado de datos y no están dados de alta.
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+              {sugerencias.map((nombre) => (
+                <Button
+                  key={nombre}
+                  size="small"
+                  variant="outlined"
+                  onClick={() => usarSugerencia(nombre)}
+                  sx={{ textTransform: "none" }}
+                >
+                  Dar de alta {nombre}
+                </Button>
+              ))}
+            </Box>
           </Alert>
         )}
 

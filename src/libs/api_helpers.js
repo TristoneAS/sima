@@ -53,13 +53,17 @@ export function parseLlegada(body) {
   const turno = String(body?.turno ?? "").trim();
   const hora_entrada = String(body?.hora_entrada ?? "").trim();
   const id_procedencia =
-    body?.id_procedencia === "" || body?.id_procedencia == null
+    body?.id_procedencia === "" || body?.id_procedencia == null || body?.id_procedencia === "manual"
       ? null
       : parseEntero(body?.id_procedencia);
   const personas_entrada = parseEntero(body?.personas_entrada);
   const hora_salida = String(body?.hora_salida ?? "").trim();
   const id_destino =
-    body?.id_destino === "" || body?.id_destino == null ? null : parseEntero(body?.id_destino);
+    body?.id_destino === "" || body?.id_destino == null || body?.id_destino === "manual"
+      ? null
+      : parseEntero(body?.id_destino);
+  const procedencia = textoManual(body?.procedencia);
+  const destino = textoManual(body?.destino);
   const personas_salida = parseEntero(body?.personas_salida);
   const id_chofer = idOpcional(body?.id_chofer);
   const chofer = textoManual(body?.chofer);
@@ -76,12 +80,18 @@ export function parseLlegada(body) {
   if (id_procedencia !== null && (!Number.isInteger(id_procedencia) || id_procedencia < 1)) {
     return { error: "Seleccione la procedencia de entrada" };
   }
+  if (!id_procedencia && procedencia && procedencia.toUpperCase() !== "NA" && procedencia.length > 120) {
+    return { error: "El nombre del lugar de origen es demasiado largo" };
+  }
   if (!Number.isInteger(personas_entrada) || personas_entrada < 0) {
     return { error: "Indique el número de personas de entrada" };
   }
   if (!/^\d{2}:\d{2}$/.test(hora_salida)) return { error: "Indique la hora de salida" };
   if (id_destino !== null && (!Number.isInteger(id_destino) || id_destino < 1)) {
     return { error: "Seleccione el destino" };
+  }
+  if (!id_destino && destino && destino.toUpperCase() !== "NA" && destino.length > 120) {
+    return { error: "El nombre del lugar de destino es demasiado largo" };
   }
   if (!Number.isInteger(personas_salida) || personas_salida < 0) {
     return { error: "Indique el número de personas de salida" };
@@ -106,9 +116,11 @@ export function parseLlegada(body) {
       turno,
       hora_entrada,
       id_procedencia,
+      procedencia: id_procedencia || !procedencia || procedencia.toUpperCase() === "NA" ? "" : procedencia,
       personas_entrada,
       hora_salida,
       id_destino,
+      destino: id_destino || !destino || destino.toUpperCase() === "NA" ? "" : destino,
       personas_salida,
       id_chofer,
       chofer: id_chofer ? "" : chofer,
