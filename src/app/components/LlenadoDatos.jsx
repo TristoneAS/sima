@@ -99,6 +99,30 @@ function horaCorta(value) {
   return String(value || "").slice(0, 5);
 }
 
+function textoIgual(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function lugarIgual(value) {
+  const texto = textoIgual(value);
+  return !texto || texto === "na" ? "na" : texto;
+}
+
+function claveRegistro(datos) {
+  return [
+    textoIgual(datos.numero || datos.transporte),
+    String(datos.fecha || "").slice(0, 10),
+    String(datos.turno || "").trim(),
+    horaCorta(datos.hora_entrada),
+    horaCorta(datos.hora_salida),
+    lugarIgual(datos.procedencia),
+    lugarIgual(datos.destino),
+    String(Number(datos.personas_entrada)),
+    String(Number(datos.personas_salida)),
+    textoIgual(datos.chofer),
+  ].join("|");
+}
+
 async function guardarCopiaDeLlenado() {
   if (!("caches" in window) || !window.isSecureContext || navigator.onLine === false) return;
   try {
@@ -540,6 +564,38 @@ export default function LlenadoDatos() {
       personas_entrada: Number(form.personas_entrada),
       personas_salida: Number(form.personas_salida),
     };
+    const procedenciaVisible = origenManual
+      ? nombreOrigen
+      : origenNA
+        ? "NA"
+        : lugares.find((row) => String(row.id_lugar) === String(form.id_procedencia))?.nombre || "";
+    const destinoVisible = destinoManual
+      ? nombreDestino
+      : destinoNA
+        ? "NA"
+        : lugares.find((row) => String(row.id_lugar) === String(form.id_destino))?.nombre || "";
+    const claveNueva = claveRegistro({
+      numero: camionManual ? nombreCamion : transporteActual?.numero,
+      fecha: payload.fecha,
+      turno: payload.turno,
+      hora_entrada: payload.hora_entrada,
+      hora_salida: payload.hora_salida,
+      procedencia: procedenciaVisible,
+      destino: destinoVisible,
+      personas_entrada: payload.personas_entrada,
+      personas_salida: payload.personas_salida,
+      chofer: choferManual ? nombreChofer : choferActual?.nombre,
+    });
+    const duplicado = rows.some((row) => {
+      if (editId && String(row.id_llegada) === String(editId)) return false;
+      if (editClienteId && row.cliente_id && row.cliente_id === editClienteId) return false;
+      return claveRegistro(row) === claveNueva;
+    });
+    if (duplicado) {
+      setError("Registro duplicado");
+      setSaving(false);
+      return;
+    }
 
     if (editLocal || navigator.onLine === false) {
       guardarEnEquipo(payload);

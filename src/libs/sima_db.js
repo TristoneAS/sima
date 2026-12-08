@@ -601,6 +601,40 @@ async function resolverLugar(id, texto) {
   return { id_lugar: null, nombre };
 }
 
+async function assertSinDuplicado(datos, excluirId) {
+  const rows = await consultar(
+    `SELECT id_llegada FROM llegadas
+     WHERE estado = 'activo'
+       AND fecha = ?
+       AND turno = ?
+       AND TIME_FORMAT(hora_entrada, '%H:%i') = ?
+       AND TIME_FORMAT(hora_salida, '%H:%i') = ?
+       AND personas_entrada = ?
+       AND personas_salida = ?
+       AND LOWER(TRIM(IFNULL(transporte, ''))) = LOWER(TRIM(?))
+       AND LOWER(TRIM(IFNULL(chofer, ''))) = LOWER(TRIM(?))
+       AND LOWER(TRIM(IFNULL(procedencia, 'NA'))) = LOWER(TRIM(?))
+       AND LOWER(TRIM(IFNULL(destino, 'NA'))) = LOWER(TRIM(?))
+       AND (? IS NULL OR id_llegada <> ?)
+     LIMIT 1`,
+    [
+      datos.fecha,
+      datos.turno,
+      String(datos.hora_entrada).slice(0, 5),
+      String(datos.hora_salida).slice(0, 5),
+      datos.personas_entrada,
+      datos.personas_salida,
+      datos.transporte,
+      datos.chofer,
+      datos.procedencia || "NA",
+      datos.destino || "NA",
+      excluirId ?? null,
+      excluirId ?? null,
+    ],
+  );
+  if (rows.length) throw errorEstado("Registro duplicado", 409);
+}
+
 async function crearLlegadaUnica(cliente_id, value) {
   const existente = await obtenerLlegada("l.cliente_id = ?", [cliente_id]);
   if (existente) return existente;
@@ -609,6 +643,21 @@ async function crearLlegadaUnica(cliente_id, value) {
   const chofer = await resolverChofer(value);
   const procedencia = await resolverLugar(value.id_procedencia, value.procedencia);
   const destino = await resolverLugar(value.id_destino, value.destino);
+  await assertSinDuplicado(
+    {
+      fecha: value.fecha,
+      turno: value.turno,
+      hora_entrada: value.hora_entrada,
+      hora_salida: value.hora_salida,
+      personas_entrada: value.personas_entrada,
+      personas_salida: value.personas_salida,
+      transporte: transporte.numero,
+      chofer: chofer.nombre,
+      procedencia: procedencia?.nombre ?? "NA",
+      destino: destino?.nombre ?? "NA",
+    },
+    null,
+  );
   if (!chofer.id_chofer) await reactivarSugerenciaChofer(chofer.nombre);
 
   const header = await consultar(
@@ -643,6 +692,21 @@ export async function updateLlegada(id, value) {
   const chofer = await resolverChofer(value);
   const procedencia = await resolverLugar(value.id_procedencia, value.procedencia);
   const destino = await resolverLugar(value.id_destino, value.destino);
+  await assertSinDuplicado(
+    {
+      fecha: value.fecha,
+      turno: value.turno,
+      hora_entrada: value.hora_entrada,
+      hora_salida: value.hora_salida,
+      personas_entrada: value.personas_entrada,
+      personas_salida: value.personas_salida,
+      transporte: transporte.numero,
+      chofer: chofer.nombre,
+      procedencia: procedencia?.nombre ?? "NA",
+      destino: destino?.nombre ?? "NA",
+    },
+    id,
+  );
   if (!chofer.id_chofer) await reactivarSugerenciaChofer(chofer.nombre);
   const header = await consultar(
     `UPDATE llegadas SET
